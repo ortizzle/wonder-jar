@@ -803,6 +803,12 @@ const Sync = {
     try {
       const remote = await this.pullRemote();
       const merged = this.merge(local, remote);
+      // anything this phone holds that the Gist doesn't (a push cut short when the app closed,
+      // a sync hiccup) — pullAndRender pushes it, so a saved thought can't sit stranded on one phone
+      this.localAhead = Object.values(merged.records).some(r => {
+        const g = remote.records[r.id];
+        return !g || (r.updatedAt || 0) > (g.updatedAt || 0);
+      });
       Store.set('data', merged);
       return merged;
     } catch (e) {
@@ -841,8 +847,8 @@ async function pullAndRender() {
   setSyncDot('pending');
   try {
     data = await Sync.load();
-    saveLocal();
-    setSyncDot('ok');
+    if (Sync.localAhead) { Sync.localAhead = false; syncAfterChange(); }   // send what never made it up
+    else { saveLocal(); setSyncDot('ok'); }
     refreshCurrentView();
     OrtizDrive.check();
   } catch (e) { setSyncDot('err'); }
@@ -1302,7 +1308,13 @@ function enterJournal(kid) {
   renderJarFireflies();
   show('screen-journal');
   checkNewReactions();
+  // a grey dot is easy to miss: on her own phone, say so when this jar isn't reaching the family
+  if (!syncConfigured() && phoneOwner() === kid.id && !warnedNoSync) {
+    warnedNoSync = true;
+    toast('Your jar isn\'t linked to the family yet — ask Mom or Dad to connect it 🔗');
+  }
 }
+let warnedNoSync = false;
 
 function renderStats(popWhich) {
   const stats = statsFor(currentKid.id);
