@@ -46,7 +46,7 @@ Rules that follow from this design:
 
 ### Sync: GitHub Gist, offline-first
 
-`Sync` (in index.html) pulls a JSON file from a Gist, merges per-record by last-write-wins on `updatedAt`, and PATCHes back. Local always works without network; sync status shows via `setSyncDot('pending'|'ok'|'err')`. `pullAndRender()` runs at startup and on tab visibility. Sync is configured through Settings (`gist_token` + `gist_id` in `Store`).
+`Sync` (in index.html) pulls a JSON file from a Gist, merges per-record by last-write-wins on `updatedAt`, and PATCHes back. Local always works without network; sync status shows via `setSyncDot('pending'|'ok'|'err')`. `pullAndRender()` runs at startup and on tab visibility; if the merge shows this phone holds records the Gist lacks (`Sync.localAhead` — a push cut short when the app closed inside the 1.5s debounce, or a failed sync), it pushes them, so a saved thought can't stay stranded on one phone. A kid's own phone with no sync keys gets a toast on opening her jar (the grey dot alone went unnoticed). `tools/test_resync.js` covers both. Sync is configured through Settings (`gist_token` + `gist_id` in `Store`).
 
 ### Storage: IndexedDB too (Dec 17, 2026)
 
