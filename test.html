@@ -123,6 +123,7 @@ async function bootApp(questions, store = {}) {
         value: { register: () => Promise.resolve(), controller: null }
       });
     } catch (e) {}
+    window.__noIDB = true;   // these scenarios read the jar from localStorage; IndexedDB has its own test (tools/test_storage.js)
     window.__claudeCalls = 0;
     const __questions = ${JSON.stringify(questions)};
     const __realFetch = window.fetch.bind(window);

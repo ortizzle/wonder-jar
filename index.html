@@ -677,20 +677,68 @@ const AZ = {
 };
 
 // ---------- localStorage wrapper (canonical) ----------
+// Storage (Dec 17, 2026: on Sedona's phone the localStorage every ortizzle.github.io app shares was full, so
+// thoughts and even the sync keys didn't stick). Everything is also kept in IndexedDB (`wonderjar_db`, store
+// `kv`, the same shape Ad Astra and Stitch use), and read from there whenever localStorage lost it.
+// `data` is written to both: localStorage stays the copy Stitch and older tools read when it fits.
+const KV = {
+  db: null, mem: {}, ok: false,
+  open() {
+    return new Promise((res) => {
+      let done = false; const fin = (v) => { if (!done) { done = true; res(v); } };
+      if (window.__noIDB || !window.indexedDB) return fin(null);   // the test harness runs without it
+      setTimeout(() => fin(null), 3000);   // a hung open never blocks the jar
+      try {
+        const rq = indexedDB.open('wonderjar_db', 1);
+        rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+        rq.onsuccess = () => fin(rq.result); rq.onerror = () => fin(null); rq.onblocked = () => fin(null);
+      } catch (e) { fin(null); }
+    });
+  },
+  async load() {   // true only when IndexedDB answered; a failed read is never treated as an empty jar
+    this.db = await this.open();
+    if (!this.db) return false;
+    return new Promise((res) => {
+      let done = false; const fin = (v) => { if (!done) { done = true; res(v); } };
+      setTimeout(() => fin(false), 3000);
+      try {
+        const out = {}, cur = this.db.transaction('kv', 'readonly').objectStore('kv').openCursor();
+        cur.onsuccess = () => { const c = cur.result; if (c) { out[c.key] = c.value; c.continue(); } else { this.mem = out; this.ok = true; fin(true); } };
+        cur.onerror = () => fin(false);
+      } catch (e) { fin(false); }
+    });
+  },
+  put(key, value) {
+    this.mem[key] = value;
+    if (!this.ok) return false;
+    try { this.db.transaction('kv', 'readwrite').objectStore('kv').put(value, key); return true; } catch (e) { return false; }
+  },
+  del(key) { delete this.mem[key]; if (this.ok) try { this.db.transaction('kv', 'readwrite').objectStore('kv').delete(key); } catch (e) {} }
+};
 const Store = {
   ns: 'wonderjar_',
   get(key, fallback = null) {
     try {
       const raw = localStorage.getItem(this.ns + key);
-      return raw === null ? fallback : JSON.parse(raw);
-    } catch (e) { return fallback; }
+      if (raw !== null) return JSON.parse(raw);
+    } catch (e) { /* fall through to IndexedDB */ }
+    return key in KV.mem ? KV.mem[key] : fallback;
   },
   set(key, value) {
-    try { localStorage.setItem(this.ns + key, JSON.stringify(value)); return true; }
-    catch (e) { return false; }
+    const idb = key === 'data' ? KV.put(key, value) : false;   // the jar itself always goes to IndexedDB too
+    try { localStorage.setItem(this.ns + key, JSON.stringify(value)); if (key !== 'data' && key in KV.mem) KV.del(key); return true; }
+    catch (e) { return key === 'data' ? idb : KV.put(key, value); }   // localStorage is full: IndexedDB keeps it
   },
-  remove(key) { localStorage.removeItem(this.ns + key); }
+  remove(key) { try { localStorage.removeItem(this.ns + key); } catch (e) {} KV.del(key); }
 };
+// The jar as it stands: IndexedDB's copy merged with localStorage's (each record's newest copy wins)
+function loadStoredData() {
+  let ls = null;
+  try { const raw = localStorage.getItem('wonderjar_data'); ls = raw ? JSON.parse(raw) : null; } catch (e) { ls = null; }
+  const a = normalizeData(KV.mem.data), b = normalizeData(ls), out = { records: { ...a.records } };
+  for (const [id, r] of Object.entries(b.records)) if (!out.records[id] || (r.updatedAt || 0) > (out.records[id].updatedAt || 0)) out.records[id] = r;
+  return out;
+}
 
 // A store that's missing `records` (truncated Gist, hand-edited backup, an
 // interrupted write) would otherwise crash every read helper on load.
@@ -751,7 +799,7 @@ const Sync = {
   },
 
   async load() {
-    const local = normalizeData(Store.get('data', { records: {} }));
+    const local = loadStoredData();
     try {
       const remote = await this.pullRemote();
       const merged = this.merge(local, remote);
@@ -3722,6 +3770,10 @@ document.getElementById('admin-sort').addEventListener('change', renderAdminList
 document.getElementById('admin-search').addEventListener('input', renderAdminList);
 
 // ---------- init ----------
+(async () => {
+await KV.load();
+data = loadStoredData();
+if (KV.ok) KV.put('data', data);
 OrtizDrive.init({
   app: 'Wonder Jar',
   prefix: 'wonder-jar',
@@ -3742,6 +3794,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') pullAndRender();
 });
 setTimeout(updateSWMeta, 1500);
+})();
 </script>
 </body>
 </html>

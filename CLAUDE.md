@@ -48,6 +48,10 @@ Rules that follow from this design:
 
 `Sync` (in index.html) pulls a JSON file from a Gist, merges per-record by last-write-wins on `updatedAt`, and PATCHes back. Local always works without network; sync status shows via `setSyncDot('pending'|'ok'|'err')`. `pullAndRender()` runs at startup and on tab visibility. Sync is configured through Settings (`gist_token` + `gist_id` in `Store`).
 
+### Storage: IndexedDB too (Dec 17, 2026)
+
+Every app on ortizzle.github.io shares one ~5 MB localStorage, and on Sedona's phone it was full: thoughts (and the sync keys) didn't stick, so her entries never reached the family jar. Now `KV` keeps everything in IndexedDB as well (`wonderjar_db`, store `kv`, key `data`, the same shape Ad Astra and Stitch use). `Store.set('data')` writes to both; any other key localStorage refuses goes to IndexedDB, and `Store.get` reads it back. At start-up (`(async () => { await KV.load(); data = loadStoredData(); … })()`) the two copies are merged, each record's newest `updatedAt` winning. Opening or reading IndexedDB gives up after 3 s; a failed read is never treated as an empty jar. The "out of space" toast only shows when both fail. **Stitch reads both copies** to tick its "Wonder Jar happy thought" task (only the entry's date, never its words). `test.html` sets `window.__noIDB` (its scenarios read localStorage); `tools/test_storage.js` (Playwright) covers the full-storage case.
+
 ### Local storage split
 
 `Store` wraps localStorage with the `wonderjar_` prefix. **Device-local** keys: `data` (the record cache), `gist_token`, `gist_id`, `anthropic_key`, `trust_device`, `phone_owner`, `haptics`, `dark_nebula`, `game_high_*`, `seen_reactions_<kid>`. Anything that should follow the family across phones (avatars, tints, PINs) goes in **synced records**, not bare Store keys.
