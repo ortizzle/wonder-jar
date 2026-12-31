@@ -65,12 +65,22 @@
   const START = Date.UTC(2026, 11, 31), OFFSET = { sedona: 13, river: 43, mom: 28, dad: 0 };   // each person is at a different place in the list; the girls' starts keep clear of what they were asked in late December
   const gcd = (a, b) => (b ? gcd(b, a % b) : a);
   function listFor(who) { return who === 'mom' || who === 'dad' ? QUESTIONS.filter(q => !KIDS_ONLY.includes(q)) : QUESTIONS; }
+  // Mom's or Dad's own question for one night: { type: 'question', text, date, who: a person | 'girls' | 'all', by }.
+  // One just for her beats one for both girls, which beats one for everyone; then the newest. The rotation carries on the next night.
+  const isFor = (r, who) => r.who === who || r.who === 'all' || (r.who === 'girls' && (who === 'sedona' || who === 'river'));
+  function family(who, date, records) {
+    const rank = r => (r.who === who ? 2 : r.who === 'girls' ? 1 : 0);
+    return Object.values(records || {}).filter(r => r && r.type === 'question' && !r.deleted && r.text && r.date === date && isFor(r, who))
+      .sort((a, b) => rank(b) - rank(a) || (b.updatedAt || 0) - (a.updatedAt || 0) || (a.id < b.id ? -1 : 1))[0] || null;
+  }
   // Walks the whole list before any question returns. The stride mixes old and new and keeps look-alikes (two about the dogs, two about learning) at least 6 nights apart; each lap starts one place later, so a question
   // also comes back on a different weekday. Only the date and the person decide it, so every phone and both apps agree.
-  function tonight(who, date) {
+  // `records` (optional) are the Jar's records: a question Mom or Dad wrote for this night goes first.
+  function tonight(who, date, records) {
+    const own = family(who, date, records); if (own) return own.text;
     const list = listFor(who), len = list.length; let stride = 15; while (gcd(stride, len) > 1) stride++;
     const [y, m, d] = date.split('-').map(Number), n = Math.round((Date.UTC(y, m - 1, d) - START) / 864e5) + (OFFSET[who] || 0) + len * 56;   // + 56 laps: never negative
     return list[((n + Math.floor(n / len)) % len) * stride % len];
   }
-  root.WonderQ = { QUESTIONS, listFor, tonight };
+  root.WonderQ = { QUESTIONS, listFor, tonight, family, isFor };
 })(typeof window !== 'undefined' ? window : globalThis);
