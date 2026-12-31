@@ -286,6 +286,7 @@
   .rarity-rare { color: var(--lavender); }
   .rarity-legendary { color: var(--glow); text-shadow: 0 0 12px rgba(255,214,107,.6); }
   .reveal-name { font-family: 'Fredoka'; font-size: 26px; font-weight: 700; margin-top: 2px; }
+  .last-time-text { font-size: 16px; line-height: 1.45; margin-top: 6px; max-height: 38vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
   .reveal-line { color: var(--text-dim); font-size: 15px; margin-top: 8px; font-style: italic; }
 
   /* ---------- confetti ---------- */
@@ -653,6 +654,7 @@
 <div id="print-book"></div>
 
 <script src="ortiz-drive.js"></script>
+<script src="questions.js"></script>
 <script>
 /* ============================================================
    Wonder Jar — v1
@@ -993,34 +995,7 @@ function requireParentPin(onSuccess) {
   showPinModal({ title: '🔒 Grown-ups only', validate: (v) => pins.includes(v), onSuccess });
 }
 
-const PROMPTS = [
-  'What made you laugh hardest today? Tell the whole story — who was there, and what happened right before?',
-  'Who was kind to you today? What exactly did they do, and how did it change how you felt?',
-  'What was the best thing you tasted today? Describe it like a food critic who absolutely loved it.',
-  'What did you notice today that most people would walk right past? Why did it catch your eye?',
-  'What are you looking forward to tomorrow? What will make it great — and which part depends on you?',
-  'Who did you help today? What did you do, and how do you think it made them feel?',
-  'What did your body do well today — running, drawing, singing? When did you first learn how?',
-  'What made you feel safe or cozy today? Who or what makes that feeling happen?',
-  'What song, sound, or voice made today better? Where were you when you heard it?',
-  'What do you love about our family that other people might not know about us?',
-  'What was hard today, and what got you through it? What would you tell a friend facing the same thing?',
-  'If today was a movie, which moment was the highlight? Set the scene like a director.',
-  'What did you create or figure out today? What was the trickiest part?',
-  'What smell brought back a memory today? What was the memory?',
-  'Which of your things would you rescue first? What is the story behind it?',
-  'Who made you smile today without even trying? What is it about them that does that?',
-  'What did you learn today that you did not know when you woke up? Who or what taught you?',
-  'What was the bravest thing you did today, even a small one? What were you nervous about?',
-  'What game, book, or show made today better? What happened in it that stuck with you?',
-  'What did someone in our family do this week that you are grateful for? Have you told them yet?',
-  'When did you feel proud of yourself today? What did it take to get there?',
-  'What place made you happy today? Describe it so well someone could paint it.',
-  'What tiny everyday thing would you miss if it vanished tomorrow — and why that one?',
-  'What did you share or give today? What made you decide to do it?',
-  'Who deserves more thanks than they usually get? What do they quietly do for people?',
-  'What made your heart feel full today? Where were you, and who was with you?'
-];
+const PROMPTS = WonderQ.QUESTIONS;   // questions.js, shared with Stitch
 
 const AVATAR_CHOICES = [
   '🦋','🦊','🐺','🐯','🦁','🐼',
@@ -1340,15 +1315,12 @@ function pickPrompt(mode) {
   } else if (typeof mode === 'string') {
     currentPrompt = mode; // explicit prompt chosen from the list
   } else if (mode === true) {
-    let next = currentPrompt;
-    while (!next || next === currentPrompt) next = PROMPTS[Math.floor(Math.random() * PROMPTS.length)];
-    currentPrompt = next;
+    // shuffle: skip what's showing and anything she wrote about in the last 4 weeks
+    const cut = addDays(AZ.today(), -28), recent = new Set(entriesFor(currentKid.id).filter(e => e.date > cut).map(e => e.prompt));
+    const pool = WonderQ.listFor(currentKid.id).filter(p => p !== currentPrompt), fresh = pool.filter(p => !recent.has(p)), from = fresh.length ? fresh : pool;
+    currentPrompt = from[Math.floor(Math.random() * from.length)];
   } else {
-    // stable prompt per kid per day
-    const seedStr = AZ.today() + currentKid.id;
-    let h = 0;
-    for (const ch of seedStr) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    currentPrompt = PROMPTS[h % PROMPTS.length];
+    currentPrompt = WonderQ.tonight(currentKid.id, AZ.today());   // the same one Stitch shows tonight
   }
   renderPromptCard();
 }
@@ -1377,7 +1349,7 @@ function showPromptListPicker() {
 
   const list = document.createElement('div');
   list.style.marginTop = '12px';
-  for (const p of PROMPTS) {
+  for (const p of WonderQ.listFor(currentKid.id)) {
     const b = document.createElement('button');
     b.className = 'prompt-list-btn';
     b.textContent = p;
@@ -1548,6 +1520,8 @@ document.getElementById('save-btn').addEventListener('click', () => {
       if (found) queueCeleb(() => revealGlimmer(found));
       for (const b of evaluateBadges(currentKid.id)) queueCeleb(() => revealBadge(b));
       syncAfterChange();
+      const before = lastTimeFor(data.records[entryId]);
+      if (before) queueCeleb(() => revealLastTime(before));
       // only tell kids who already found it — never spoil the secret for the rest.
       // Queued BEFORE the follow-up: maybeFollowUp shows a card without calling
       // nextCeleb, so anything after it in the queue would never run.
@@ -1643,6 +1617,42 @@ function revealGlimmer(g) {
   btnRow.appendChild(ok);
 
   box.append(burst, em, rar, nm, line, btnRow);
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+}
+
+// the same question, a different day (Chris, Dec 31, 2026): once she's written tonight's, show what she said last time
+function lastTimeFor(entry) {
+  if (!entry || !entry.prompt) return null;
+  return entriesFor(entry.kidId).filter(e => e.id !== entry.id && e.prompt === entry.prompt && e.date < entry.date && e.text)
+    .sort((a, b) => a.date < b.date ? 1 : -1)[0] || null;
+}
+function revealLastTime(e) {
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  const box = document.createElement('div');
+  box.className = 'modal-box reveal-box';
+  const em = document.createElement('span');
+  em.className = 'reveal-emoji';
+  em.textContent = '🕰️';
+  const nm = document.createElement('div');
+  nm.className = 'reveal-name';
+  nm.textContent = 'Same question, different day';
+  const when = document.createElement('div');
+  when.className = 'qa-question';
+  when.style.marginTop = '12px';
+  when.textContent = 'On ' + AZ.pretty(e.date) + ' you said:';
+  const line = document.createElement('div');
+  line.className = 'last-time-text';
+  line.textContent = '“' + e.text + '”';
+  const btnRow = document.createElement('div');
+  btnRow.className = 'modal-buttons';
+  const ok = document.createElement('button');
+  ok.className = 'btn-primary';
+  ok.textContent = 'I remember! 💛';
+  ok.addEventListener('click', () => { overlay.remove(); nextCeleb(); });
+  btnRow.appendChild(ok);
+  box.append(em, nm, when, line, btnRow);
   overlay.appendChild(box);
   document.body.appendChild(overlay);
 }
