@@ -20,7 +20,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await S.goto(URL + '?kid=sedona'); await S.waitForTimeout(900);
   const usual = await S.evaluate(() => WonderQ.tonight('sedona', AZ.today())), q = () => S.locator('#prompt-text').innerText();
   ok(await q() === usual, 'with none written, the usual question');
-  await D.click('#settings-btn'); await D.waitForTimeout(200);
+  await D.click('#ph-settings'); await D.waitForTimeout(200);
   await D.click('#own-q-save'); ok((await recs(D)).length === 0, 'an empty one isn’t saved');
   await add(D, 'What was the best part\nof the cabin?'); await add(D, 'What’s your birthday wish?', 1, 'sedona'); await add(D, 'Family night: best memory of the year?', 1, 'all');
   ok((await recs(D)).sort().join() === ['What was the best part of the cabin?|0|girls|dad', 'What’s your birthday wish?|1|sedona|dad', 'Family night: best memory of the year?|1|all|dad'].sort().join(), 'three saved, each with its night, who, and from Dad');
@@ -28,7 +28,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await add(D, 'Too late?', -1, 'river'); ok((await recs(D)).length === 3, 'not for a night that’s gone');
   if (SHOT) { await D.waitForTimeout(3000); await D.locator('#own-q-text').scrollIntoViewIfNeeded(); await D.screenshot({ path: SHOT + '/ownq-settings.png' }); }
   await D.waitForTimeout(2200); ok(Object.values(gist.records).filter(r => r.type === 'question').length === 3, 'they reach the family Gist');
-  ok(await D.evaluate(() => [...document.querySelectorAll('.settings-section')].find(s => /own questions/.test(s.innerText)).querySelectorAll('button:not([style*="none"]),input,select,textarea').values().every(e => e.getBoundingClientRect().height >= 44) && document.querySelector('.settings-box').scrollWidth <= document.querySelector('.settings-box').clientWidth), '44px to tap, nothing runs off the side');
+  ok(await D.evaluate(() => [...document.querySelectorAll('.settings-section')].find(s => /own questions/.test(s.innerText)).querySelectorAll('button:not([style*="none"]),input:not([type=checkbox]),.toggle-row,select,textarea').values().every(e => e.getBoundingClientRect().height >= 44) && document.querySelector('.settings-box').scrollWidth <= document.querySelector('.settings-box').clientWidth), '44px to tap, nothing runs off the side');
   // her phone pulls
   await S.evaluate(() => pullAndRender()); await S.waitForTimeout(300);
   ok(await q() === 'What was the best part of the cabin?' && /from dad/i.test(await S.locator('#prompt-label').innerText()), 'it shows in the jar she already had open, “from Dad”'); if (SHOT) await S.screenshot({ path: SHOT + '/ownq-jar.png' });

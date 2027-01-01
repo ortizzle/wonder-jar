@@ -68,10 +68,18 @@
   // Mom's or Dad's own question for one night: { type: 'question', text, date, who: a person | 'girls' | 'all', by }.
   // One just for her beats one for both girls, which beats one for everyone; then the newest. The rotation carries on the next night.
   const isFor = (r, who) => r.who === who || r.who === 'all' || (r.who === 'girls' && (who === 'sedona' || who === 'river'));
+  // `yearly: true` asks again on the same date every year after `date` (Feb 29 falls on the 28th in other years), and a year in its words
+  // moves along: "What do you want to remember from 2026?" becomes 2027 a year later. One written for a single night beats a yearly one.
+  const inYear = (r, y) => { const md = r.date.slice(5); return y + '-' + (md === '02-29' && !(y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? '02-28' : md); };
+  const asksOn = (r, date) => r.date === date || (!!r.yearly && date > r.date && inYear(r, +date.slice(0, 4)) === date);
+  const textOn = (r, date) => { const y0 = +r.date.slice(0, 4), n = +date.slice(0, 4) - y0; return r.yearly && n ? r.text.replace(/\b20\d\d\b/g, y => (Math.abs(y - y0) <= 1 ? String(+y + n) : y)) : r.text; };
+  function nextNight(r, from) { if (!r.yearly || r.date >= from) return r.date; const y = +from.slice(0, 4), d = inYear(r, y); return d >= from ? d : inYear(r, y + 1); }
+  function lastNight(r, upto) { if (r.date > upto) return ''; if (!r.yearly) return r.date; const y = +upto.slice(0, 4), d = inYear(r, y), e = d <= upto ? d : inYear(r, y - 1); return e < r.date ? r.date : e; }
   function family(who, date, records) {
-    const rank = r => (r.who === who ? 2 : r.who === 'girls' ? 1 : 0);
-    return Object.values(records || {}).filter(r => r && r.type === 'question' && !r.deleted && r.text && r.date === date && isFor(r, who))
-      .sort((a, b) => rank(b) - rank(a) || (b.updatedAt || 0) - (a.updatedAt || 0) || (a.id < b.id ? -1 : 1))[0] || null;
+    const rank = r => (r.who === who ? 4 : r.who === 'girls' ? 2 : 0) + (r.yearly ? 0 : 1);
+    const r = Object.values(records || {}).filter(r => r && r.type === 'question' && !r.deleted && r.text && r.date && asksOn(r, date) && isFor(r, who))
+      .sort((a, b) => rank(b) - rank(a) || (b.updatedAt || 0) - (a.updatedAt || 0) || (a.id < b.id ? -1 : 1))[0];
+    return r ? Object.assign({}, r, { text: textOn(r, date) }) : null;
   }
   // Walks the whole list before any question returns. The stride mixes old and new and keeps look-alikes (two about the dogs, two about learning) at least 6 nights apart; each lap starts one place later, so a question
   // also comes back on a different weekday. Only the date and the person decide it, so every phone and both apps agree.
@@ -82,5 +90,5 @@
     const [y, m, d] = date.split('-').map(Number), n = Math.round((Date.UTC(y, m - 1, d) - START) / 864e5) + (OFFSET[who] || 0) + len * 56;   // + 56 laps: never negative
     return list[((n + Math.floor(n / len)) % len) * stride % len];
   }
-  root.WonderQ = { QUESTIONS, listFor, tonight, family, isFor };
+  root.WonderQ = { QUESTIONS, listFor, tonight, family, isFor, textOn, nextNight, lastNight };
 })(typeof window !== 'undefined' ? window : globalThis);

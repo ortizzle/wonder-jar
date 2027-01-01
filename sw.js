@@ -1,5 +1,5 @@
 /* Wonder Jar service worker — network-first (stale caches have burned this family before) */
-const CACHE = 'wonderjar-v19';
+const CACHE = 'wonderjar-v20';
 const CORE = ['./', './index.html', './ortiz-drive.js', './questions.js', './manifest.webmanifest', './icon.svg', './apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

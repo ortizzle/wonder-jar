@@ -369,6 +369,19 @@
   .ortiz-drive .btn-small { min-height: 48px; width: 100%; }
   .drive-bar { min-height: 48px; margin-top: 18px; }
 
+  /* ---------- grown-up view ---------- */
+  #screen-parent { align-items: stretch; gap: 14px; }
+  #screen-parent > * { flex-shrink: 0; }
+  .ph-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ph-row .pill-btn { padding: 0 14px; }
+  .ph-chip { min-height: 44px; padding: 0 14px; border-radius: 999px; background: rgba(255,255,255,.06); color: var(--text-dim); font-weight: 800; font-size: 13px; }
+  .ph-chip[aria-pressed="true"] { background: var(--glow); color: #4a2c05; }
+  #screen-parent h2 { font-family: 'Fredoka'; font-size: 20px; font-weight: 600; margin-bottom: 8px; }
+  #screen-parent .entry-row { margin-bottom: 8px; }
+  .ph-name { font-family: 'Fredoka'; font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+  .ph-q { font-family: 'Fredoka'; font-size: 16px; font-weight: 600; color: var(--lavender); line-height: 1.35; margin: 16px 0 8px; overflow-wrap: anywhere; }
+  #screen-parent .entry-text, #own-q-list .entry-text { overflow-wrap: anywhere; }
+
   /* ---------- tabs + treasures modal ---------- */
   .tab-row { display: flex; gap: 6px; margin-top: 14px; }
   .tab-btn {
@@ -537,8 +550,30 @@
   <div id="drive-bar-slot"></div>
   <div class="profile-actions">
     <button class="pill-btn" id="sky-btn">🌌 Our Family Sky</button>
+    <button class="pill-btn" id="parent-btn">👋 Grown-up view</button>
     <button class="pill-btn" id="settings-btn">⚙️ Grown-up stuff</button>
   </div>
+</section>
+
+<!-- ============ GROWN-UP VIEW (where a parent's phone opens) ============ -->
+<section class="screen" id="screen-parent">
+  <div class="top-bar">
+    <div class="who"><span id="ph-title"></span><span class="sync-dot"></span></div>
+    <button class="icon-btn" id="ph-settings" aria-label="Grown-up stuff">⚙️</button>
+  </div>
+  <div class="ph-row" id="ph-links"></div>
+  <div id="ph-note"></div>
+  <div id="ph-tonight"></div>
+  <div id="ph-own"></div>
+  <div>
+    <h2>📖 Their answers</h2>
+    <div class="ph-row" id="ph-who" style="margin-bottom:8px"></div>
+    <div class="ph-row" id="ph-year" style="margin-bottom:8px"></div>
+    <div class="ph-row" id="ph-by" style="margin-bottom:10px"></div>
+    <input class="text-input" id="ph-search" type="search" placeholder="🔎 Find a word, a question or a month…" aria-label="Search their answers">
+    <div id="ph-list"></div>
+  </div>
+  <div id="ph-drive"></div>
 </section>
 
 <!-- ============ JOURNAL ============ -->
@@ -822,8 +857,7 @@ const Sync = {
 
 function syncConfigured() { return !!(Store.get('gist_token') && Store.get('gist_id')); }
 function setSyncDot(state) {
-  const d = document.getElementById('sync-dot');
-  if (d) d.className = 'sync-dot' + (state ? ' ' + state : '');
+  document.querySelectorAll('.sync-dot').forEach(d => { d.className = 'sync-dot' + (state ? ' ' + state : ''); });
 }
 let warnedFullStorage = false;
 function saveLocal() {
@@ -866,6 +900,7 @@ function refreshCurrentView() {
     if (promptAuto && !transcriptBox.value.trim() && !editingEntry && !pendingFollowUp) pickPrompt(false);
   }
   else if (active.id === 'screen-sky') openSky();
+  else if (active.id === 'screen-parent') renderParentHome();
   else if (active.id === 'screen-admin') renderAdminList();
 }
 
@@ -960,7 +995,7 @@ function showOwnerPicker() {
 
   const grid = document.createElement('div');
   grid.className = 'owner-grid';
-  const choose = (id, msg) => { Store.set('phone_owner', id); overlay.remove(); toast(msg); };
+  const choose = (id, msg) => { Store.set('phone_owner', id); overlay.remove(); toast(msg); goHome(true); };
   for (const person of PEOPLE) {
     const b = document.createElement('button');
     b.className = 'owner-btn';
@@ -1237,6 +1272,15 @@ function show(screenId) {
   document.getElementById(screenId).classList.add('active');
 }
 
+// Where each phone starts (Chris, Jan 1, 2027: "a child and adult version or entry point"): a parent's phone on the
+// grown-up view, a girl's own phone in her jar, a shared one on everyone's jars. ← goes to everyone's jars on a girl's phone.
+function goHome(opening) {
+  const p = personById(phoneOwner());
+  if (p && !p.kid) { openParentHome(); return; }
+  renderProfiles();
+  if (opening && p) enterJournal(p); else show('screen-profiles');
+}
+
 // ---------- profile screen ----------
 function makePersonCard(person) {
   const stats = statsFor(person.id);
@@ -1358,7 +1402,7 @@ function showPromptListPicker() {
   const list = document.createElement('div');
   list.style.marginTop = '12px';
   // Mom's and Dad's own ones once their night has come; later ones stay a surprise
-  const own = questionRecs().filter(r => r.date <= AZ.today() && WonderQ.isFor(r, currentKid.id)).map(r => r.text);
+  const own = askedQuestions(currentKid.id).map(r => r.text);
   for (const p of new Set([...own, ...WonderQ.listFor(currentKid.id)])) {
     const b = document.createElement('button');
     b.className = 'prompt-list-btn';
@@ -1519,6 +1563,8 @@ document.getElementById('save-btn').addEventListener('click', () => {
       text, prompt: currentPrompt,
       date: AZ.today(), updatedAt: Date.now()
     };
+    const mine = familyQuestionFor(currentKid.id, currentPrompt);
+    if (mine) data.records[entryId].questionId = mine.id;   // so next year's answer finds this one, even if the words change
   }
   syncAfterChange();
 
@@ -1632,9 +1678,10 @@ function revealGlimmer(g) {
 }
 
 // the same question, a different day (Chris, Dec 31, 2026): once she's written tonight's, show what she said last time
+function sameWords(p) { return (p || '').replace(/\b20\d\d\b/g, '20xx'); }   // a yearly question's year moves along
 function lastTimeFor(entry) {
   if (!entry || !entry.prompt) return null;
-  return entriesFor(entry.kidId).filter(e => e.id !== entry.id && e.prompt === entry.prompt && e.date < entry.date && e.text)
+  return entriesFor(entry.kidId).filter(e => e.id !== entry.id && (sameWords(e.prompt) === sameWords(entry.prompt) || (entry.questionId && e.questionId === entry.questionId)) && e.date < entry.date && e.text)
     .sort((a, b) => a.date < b.date ? 1 : -1)[0] || null;
 }
 function revealLastTime(e) {
@@ -1651,7 +1698,7 @@ function revealLastTime(e) {
   const when = document.createElement('div');
   when.className = 'qa-question';
   when.style.marginTop = '12px';
-  when.textContent = 'On ' + AZ.pretty(e.date) + ' you said:';
+  when.textContent = 'On ' + prettyYear(e.date) + ' you said:';
   const line = document.createElement('div');
   line.className = 'last-time-text';
   line.textContent = '“' + e.text + '”';
@@ -1764,10 +1811,10 @@ function heartsLabel(entry) {
   return hearts.map(h => '❤️ ' + personName(h.from) + (h.note ? ' — “' + h.note + '”' : '')).join('  ');
 }
 
-function makeEntryRow(entry, { own, onChanged }) {
+function makeEntryRow(entry, { own, onChanged, as = currentKid && currentKid.id, hideQuestion = false }) {
   const row = document.createElement('div');
   row.className = 'entry-row';
-  if (entry.prompt) {
+  if (entry.prompt && !hideQuestion) {
     const q = document.createElement('div');
     q.className = 'qa-question';
     q.textContent = 'Q: ' + entry.prompt;
@@ -1778,7 +1825,7 @@ function makeEntryRow(entry, { own, onChanged }) {
   txt.textContent = '“' + entry.text + '”';
   const meta = document.createElement('div');
   meta.className = 'entry-meta';
-  meta.textContent = (own ? '' : personName(entry.kidId) + ' · ') + AZ.pretty(entry.date)
+  meta.textContent = (own ? '' : personName(entry.kidId) + ' · ') + prettyYear(entry.date)
     + (heartsLabel(entry) ? '   ' + heartsLabel(entry) : '');
   const actions = document.createElement('div');
   actions.className = 'entry-actions';
@@ -1816,20 +1863,20 @@ function makeEntryRow(entry, { own, onChanged }) {
       });
     });
     actions.append(edit, del);
-  } else {
-    const hearted = reactionsForEntry(entry.id).some(r => r.from === currentKid.id);
+  } else if (as) {
+    const hearted = reactionsForEntry(entry.id).some(r => r.from === as);
     const heart = document.createElement('button');
     heart.className = 'heart-btn' + (hearted ? ' hearted' : '');
     heart.textContent = hearted ? '❤️ Loved' : '🤍 Love it';
     heart.addEventListener('click', () => {
-      const key = `react_${entry.id}_${currentKid.id}`;
+      const key = `react_${entry.id}_${as}`;
       const existing = data.records[key];
       if (existing && !existing.deleted) {
         data.records[key] = { ...existing, deleted: true, updatedAt: Date.now() };
       } else {
         data.records[key] = {
           id: key, type: 'reaction', entryId: entry.id, kidId: entry.kidId,
-          from: currentKid.id, note: (existing && existing.note) || '', updatedAt: Date.now()
+          from: as, note: (existing && existing.note) || '', updatedAt: Date.now()
         };
       }
       syncAfterChange();
@@ -1838,7 +1885,7 @@ function makeEntryRow(entry, { own, onChanged }) {
     const note = document.createElement('button');
     note.textContent = '📝 Note';
     note.addEventListener('click', () => {
-      const key = `react_${entry.id}_${currentKid.id}`;
+      const key = `react_${entry.id}_${as}`;
       const existing = data.records[key];
       showInputModal({
         title: 'Leave a little note 💛',
@@ -1847,7 +1894,7 @@ function makeEntryRow(entry, { own, onChanged }) {
         onSave: (val) => {
           data.records[key] = {
             id: key, type: 'reaction', entryId: entry.id, kidId: entry.kidId,
-            from: currentKid.id, note: val, updatedAt: Date.now()
+            from: as, note: val, updatedAt: Date.now()
           };
           syncAfterChange();
           onChanged();
@@ -3327,16 +3374,17 @@ document.getElementById('sky-title').addEventListener('click', () => {
 });
 
 // ---------- keepsake book (print / save as PDF) ----------
-function printKeepsake(personId) {
+function printKeepsake(personId, year) {   // 'all', 'girls' or one person; year is optional
+  const named = personId === 'girls' ? 'Sedona & River' : personName(personId);
   const entries = Object.values(data.records)
-    .filter(r => r.type === 'entry' && !r.deleted && (personId === 'all' || r.kidId === personId))
+    .filter(r => r.type === 'entry' && !r.deleted && (personId === 'all' || r.kidId === personId || (personId === 'girls' && KIDS.some(k => k.id === r.kidId))) && (!year || r.date.startsWith(year + '-')))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.updatedAt - b.updatedAt));
   if (!entries.length) { toast('No thoughts to print yet!'); return; }
 
   const book = document.getElementById('print-book');
   book.textContent = '';
   const h1 = document.createElement('h1');
-  h1.textContent = personId === 'all' ? 'The Ortiz Family Wonder Jar' : personName(personId) + "'s Wonder Jar";
+  h1.textContent = (personId === 'all' ? 'The Ortiz Family Wonder Jar' : named + "'s Wonder Jar") + (year ? ' · ' + year : '');
   const sub = document.createElement('div');
   sub.className = 'pb-sub';
   sub.textContent = 'A jar full of glowing thoughts · printed ' + AZ.pretty(AZ.today());
@@ -3416,7 +3464,7 @@ function driveAllowed() {
   return ownerIsParent() || phoneOwner() === 'family';
 }
 function mountDriveBar() {
-  OrtizDrive.mountBar(document.getElementById('drive-bar-slot'), { className: 'pill-btn drive-bar' });
+  OrtizDrive.mountBar(document.getElementById(ownerIsParent() ? 'ph-drive' : 'drive-bar-slot'), { className: 'pill-btn drive-bar' });
 }
 
 // ---------- reminders (PWA periodic background sync) ----------
@@ -3556,11 +3604,13 @@ async function shareKidLink(kid) {
 
 function openFromLink() {
   const kid = KIDS.find(k => k.id === new URLSearchParams(location.search).get('kid'));
-  if (!kid) return;
+  if (!kid) return false;
   history.replaceState(null, '', location.pathname); // a refresh shouldn't re-open it
   // a phone that hasn't picked its person yet is almost surely the girl the link was sent to
   if (!phoneOwner()) { Store.set('phone_owner', kid.id); toast('This is ' + kid.name + '\'s phone now! ✨'); }
+  goHome();   // what's behind a code she doesn't know
   requirePin(kid, () => enterJournal(kid));
+  return true;
 }
 
 document.getElementById('settings-btn').addEventListener('click', () => requireParentPin(openSettings));
@@ -3570,12 +3620,137 @@ const Q_WHO = [['girls', 'Both girls'], ['sedona', 'Just Sedona'], ['river', 'Ju
 function questionRecs() {   // newest night first
   return Object.values(data.records).filter(r => r.type === 'question' && !r.deleted && r.text).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.updatedAt - a.updatedAt));
 }
+function familyQuestionFor(who, prompt) { return (prompt && askedQuestions(who).find(r => r.text === prompt)) || null; }
+// the ones whose night has come, tonight included, in the words they were last asked in
+function askedQuestions(who) {
+  const today = AZ.today();
+  return questionRecs().filter(r => WonderQ.isFor(r, who) && r.date <= today).map(r => { const d = WonderQ.lastNight(r, today); return { ...r, last: d, text: WonderQ.textOn(r, d) }; }).sort((a, b) => a.last < b.last ? 1 : -1);
+}
+const QUESTION_IDEAS = [   // label, question, month-day ('' = pick one), every year?
+  ['🎆 New Year’s Day', 'What do you want to remember from {last year}?', '01-01', true],
+  ['💌 Valentine’s Day', 'Who do you love, and how do they know it?', '02-14', true],
+  ['🎂 Birthday', 'What do you know now that you didn’t know on your last birthday?', '', true],
+  ['🎒 Last day of school', 'What are you proudest of from this school year?', '', false],
+  ['☀️ Start of summer', 'What do you want to do before this summer is over?', '06-21', true],
+  ['🎃 Halloween', 'What was the funniest thing you saw this Halloween?', '10-31', true],
+  ['🥳 New Year’s Eve', 'What was the best day of this whole year?', '12-31', true],
+];
+function prettyYear(d) { return AZ.pretty(d) + (d.slice(0, 4) === AZ.today().slice(0, 4) ? '' : ', ' + d.slice(0, 4)); }
+function openOwnQuestions() {
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  const box = document.createElement('div');
+  box.className = 'modal-box settings-box';
+  ownQuestionsSection(box);
+  const btnRow = document.createElement('div');
+  btnRow.className = 'modal-buttons';
+  const ok = document.createElement('button');
+  ok.className = 'btn-primary';
+  ok.textContent = 'Done';
+  const close = () => { overlay.remove(); refreshCurrentView(); };
+  ok.addEventListener('click', close);
+  btnRow.appendChild(ok);
+  box.appendChild(btnRow);
+  overlay.appendChild(box);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  document.body.appendChild(overlay);
+}
+
+// ---------- grown-up view (Chris, Jan 1, 2027) ----------
+// Tonight for each girl, our own questions, and every answer by person, year and question.
+const PH = { who: 'girls', year: '', by: 'question', shown: 15 };
+function phEl(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function phBtn(cls, text, fn) { const b = phEl('button', cls, text); b.addEventListener('click', fn); return b; }
+function openGrownUps() {
+  // her own phone with no parent code set: nothing would stop her reading her sister's jar
+  const p = personById(phoneOwner());
+  if (p && p.kid && !parentPins().length) { showModal({ title: '🔒 Grown-ups only', message: 'A parent can set a code first, on their own phone: Grown-up stuff › Profile codes.' }); return; }
+  requireParentPin(openParentHome);
+}
+function openParentHome() {
+  PH.year = ''; PH.shown = 15;
+  document.getElementById('ph-search').value = '';
+  renderParentHome();
+  show('screen-parent');
+  document.getElementById('screen-parent').scrollTop = 0;
+}
+function phPeople() { return PEOPLE.filter(p => PH.who === 'all' || p.id === PH.who || (PH.who === 'girls' && p.kid)).map(p => p.id); }
+function phEntries() { const ids = phPeople(); return Object.values(data.records).filter(r => r.type === 'entry' && !r.deleted && r.date && ids.includes(r.kidId)).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.updatedAt - a.updatedAt)); }
+function renderParentHome() {
+  const me = personById(phoneOwner()), parent = me && !me.kid ? me : null, today = AZ.today(), $ = (id) => document.getElementById(id);
+  $('ph-title').textContent = parent ? personAvatar(parent) + ' Hi, ' + parent.name : '👋 Grown-up view';
+  const links = $('ph-links'); links.textContent = '';
+  if (parent) links.appendChild(phBtn('pill-btn', '🫙 My jar', () => enterJournal(parent)));
+  links.append(phBtn('pill-btn', '👨‍👩‍👧‍👦 All the jars', () => { renderProfiles(); show('screen-profiles'); }), phBtn('pill-btn', '🌌 Family Sky', openSky));
+
+  const note = $('ph-note'); note.textContent = '';
+  if (!parentPins().length) {
+    const c = phEl('div', 'entry-row');
+    c.append(phEl('div', 'entry-text', '🔒 No parent code yet'), phEl('div', 'entry-meta', 'Without one, the girls can open Grown-up stuff on their phones and see questions that are meant to be a surprise.'));
+    const acts = phEl('div', 'entry-actions'); acts.appendChild(phBtn('', 'Set a code', openSettings)); c.appendChild(acts); note.appendChild(c);
+  }
+
+  const ton = $('ph-tonight'); ton.textContent = ''; ton.appendChild(phEl('h2', '', '🌙 Tonight'));
+  for (const k of KIDS) {
+    const es = entriesFor(k.id).slice().sort((a, b) => a.date < b.date ? 1 : -1), e = es.find(x => x.date === today);
+    let row;
+    if (e) row = makeEntryRow(e, { own: false, as: parent ? parent.id : null, onChanged: renderParentHome });
+    else {
+      row = phEl('div', 'entry-row');
+      const own = WonderQ.family(k.id, today, data.records);
+      row.append(phEl('div', 'qa-question', 'Q: ' + WonderQ.tonight(k.id, today, data.records) + (own ? ' ✍️' : '')), phEl('div', 'entry-meta', 'Nothing yet' + (es.length ? ' · last wrote ' + prettyYear(es[0].date) : '')));
+    }
+    row.dataset.tonight = k.id;
+    row.prepend(phEl('div', 'ph-name', personAvatar(k) + ' ' + k.name + (e ? ' ✨' : '')));
+    ton.appendChild(row);
+  }
+
+  const own = $('ph-own'); own.textContent = '';
+  const soon = questionRecs().map(r => ({ r, d: WonderQ.nextNight(r, today) })).filter(x => x.d >= today).sort((a, b) => a.d < b.d ? -1 : 1);
+  own.appendChild(phEl('h2', '', '✍️ Our own questions'));
+  if (soon.length) { const c = phEl('div', 'entry-row'); c.append(phEl('div', 'entry-text', WonderQ.textOn(soon[0].r, soon[0].d)), phEl('div', 'entry-meta', 'Next: ' + (soon[0].d === today ? 'tonight' : prettyYear(soon[0].d)) + (soon.length > 1 ? ' · ' + (soon.length - 1) + ' more after it' : ''))); own.appendChild(c); }
+  const add = phBtn('btn-small', soon.length ? '➕ Add or change one' : '➕ Write one for a certain night', openOwnQuestions); add.style.width = '100%'; add.id = 'ph-add'; own.appendChild(add);
+
+  // the year under way, or the last one they wrote in
+  const all = phEntries(), years = [...new Set(all.map(e => e.date.slice(0, 4)))].sort().reverse();
+  if (PH.year !== 'all' && !years.includes(PH.year)) PH.year = years[0] || 'all';
+  const chips = (id, list, key) => { const el = $(id); el.textContent = ''; for (const [v, l] of list) { const b = phBtn('ph-chip', l, () => { PH[key] = v; PH.shown = 15; renderParentHome(); }); b.setAttribute('aria-pressed', String(PH[key] === v)); el.appendChild(b); } return el; };
+  chips('ph-who', [['girls', 'Both girls'], ...KIDS.map(k => [k.id, k.name]), ['all', 'Everyone']], 'who');
+  const ye = chips('ph-year', [...years.map(y => [y, y + ' · ' + all.filter(e => e.date.startsWith(y)).length]), ...(years.length > 1 ? [['all', 'All years']] : [])], 'year');
+  if (all.length) ye.appendChild(phBtn('ph-chip', '🖨 Print' + (PH.year === 'all' ? ' all' : ' ' + PH.year), () => printKeepsake(PH.who, PH.year === 'all' ? '' : PH.year)));
+  chips('ph-by', [['question', 'By question'], ['night', 'By night']], 'by');
+  drawParentList();
+  mountDriveBar();
+}
+function drawParentList() {
+  const list = document.getElementById('ph-list'), q = document.getElementById('ph-search').value.trim().toLowerCase(), me = personById(phoneOwner()), as = me && !me.kid ? me.id : null;
+  list.textContent = '';
+  const es = phEntries().filter(e => (PH.year === 'all' || e.date.startsWith(PH.year)) && (!q || (entryFullText(e) + ' ' + (e.prompt || '') + ' ' + AZ.pretty(e.date) + ' ' + e.date).toLowerCase().includes(q)));
+  if (!es.length) { list.appendChild(phEl('div', 'entry-meta', q ? 'Nothing matches that. Try another word, or a month like “Dec”.' : 'No answers here yet.')); return; }
+  const row = (e, hideQuestion) => makeEntryRow(e, { own: false, as, hideQuestion, onChanged: renderParentHome });
+  let total;
+  if (PH.by === 'night') { total = es.length; es.slice(0, PH.shown).forEach(e => list.appendChild(row(e))); }
+  else {
+    const groups = new Map();   // newest answer first; a yearly question keeps its years together
+    for (const e of es) { const k = sameWords(e.prompt) || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); }
+    total = groups.size;
+    for (const g of [...groups.values()].slice(0, PH.shown)) {
+      const h = phEl('div', 'ph-q', g[0].prompt || '✍️ Writing freely'); list.appendChild(h);
+      g.forEach(e => list.appendChild(row(e, true)));
+    }
+  }
+  if (total > PH.shown) { const m = phBtn('btn-small', '⬇️ Show more (' + (total - PH.shown) + ')', () => { PH.shown += 30; drawParentList(); }); m.style.width = '100%'; list.appendChild(m); }
+}
+document.getElementById('ph-search').addEventListener('input', () => { PH.shown = 15; drawParentList(); });
+document.getElementById('ph-settings').addEventListener('click', () => requireParentPin(openSettings));
+document.getElementById('parent-btn').addEventListener('click', openGrownUps);
+
 function ownQuestionsSection(box) {
   const sec = makeSection(box, '✍️ Our own questions');
-  makeNote(sec, 'Write a question for a certain night, like a birthday or a trip. It takes the place of that night\'s wonder question, here and in Stitch. Until then it stays a surprise.');
+  makeNote(sec, 'Write a question for a certain night, like a birthday or a trip. It takes the place of that night\'s wonder question, here and in Stitch. Until then it stays a surprise. Ask one every year, and her card shows what she said the year before.');
   const wrote = (id, date) => entriesFor(id).some(e => e.date === date);
   const today = AZ.today(), whoName = (w) => (Q_WHO.find(x => x[0] === w) || ['', w])[1];
-  const nightName = (d) => d === today ? 'Tonight' : d === addDays(today, 1) ? 'Tomorrow' : AZ.pretty(d);
+  const nightName = (d) => d === today ? 'Tonight' : d === addDays(today, 1) ? 'Tomorrow' : prettyYear(d);
   let editing = null;
 
   const text = document.createElement('textarea');
@@ -3590,6 +3765,26 @@ function ownQuestionsSection(box) {
   who.className = 'text-input'; who.id = 'own-q-who';
   who.setAttribute('aria-label', 'Who gets it');
   for (const [v, l] of Q_WHO) { const o = document.createElement('option'); o.value = v; o.textContent = l; who.appendChild(o); }
+  const yearRow = document.createElement('label');
+  yearRow.className = 'toggle-row'; yearRow.style.cssText = 'min-height:44px;margin-bottom:6px;cursor:pointer';
+  const yearly = document.createElement('input');
+  yearly.type = 'checkbox'; yearly.id = 'own-q-yearly';
+  const yearTxt = document.createElement('span');
+  yearTxt.textContent = '🔁 Ask it every year on this date';
+  yearRow.append(yearly, yearTxt);
+  // ideas that fill in the form; nothing is saved until Add question
+  const ideas = document.createElement('div');
+  ideas.className = 'btn-row'; ideas.id = 'own-q-ideas'; ideas.style.cssText = 'margin-top:10px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px';
+  for (const [label, q, md, every] of QUESTION_IDEAS) {
+    const b = document.createElement('button');
+    b.className = 'btn-small'; b.textContent = label; b.style.flexShrink = '0'; b.style.whiteSpace = 'nowrap';
+    b.addEventListener('click', () => {
+      const y = +today.slice(0, 4), d = !md ? '' : y + '-' + md >= today ? y + '-' + md : (y + 1) + '-' + md;
+      fill({ text: q.replace('{last year}', d ? +d.slice(0, 4) - 1 : ''), who: 'girls', yearly: every, date: d });
+      if (!d) toast('Now pick the date 📅');
+    });
+    ideas.appendChild(b);
+  }
   const row = document.createElement('div');
   row.className = 'btn-row';
   const save = document.createElement('button');
@@ -3600,13 +3795,14 @@ function ownQuestionsSection(box) {
   row.append(save, cancel);
   const list = document.createElement('div');
   list.id = 'own-q-list';
-  sec.append(text, date, who, row, list);
+  sec.append(ideas, text, date, who, yearRow, row, list);
 
   function fill(q, rec) {   // a blank form, one being changed, or an old one to ask again
     editing = rec || null;
-    text.value = q ? q.text : '';
+    text.value = !q ? '' : rec ? WonderQ.textOn(rec, WonderQ.nextNight(rec, today)) : q.text;
     who.value = q ? q.who : 'girls';
-    date.value = rec ? rec.date : KIDS.every(k => wrote(k.id, today)) ? addDays(today, 1) : today;
+    yearly.checked = !!(q && q.yearly);
+    date.value = rec ? WonderQ.nextNight(rec, today) : q && q.yearly !== undefined && !q.id ? q.date : KIDS.every(k => wrote(k.id, today)) ? addDays(today, 1) : today;
     save.textContent = editing ? '💾 Save changes' : '➕ Add question';
     cancel.style.display = q ? '' : 'none';
     if (q) { text.scrollIntoView({ block: 'center' }); text.focus(); }
@@ -3617,13 +3813,13 @@ function ownQuestionsSection(box) {
     const t = text.value.trim().replace(/\s+/g, ' ');
     if (!t) { toast('Write your question first ✍️'); text.focus(); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value) || date.value < AZ.today()) { toast('Pick tonight or a later night 📅'); return; }
-    const clash = questionRecs().find(r => r.date === date.value && r.who === who.value && !(editing && r.id === editing.id));
+    const clash = questionRecs().find(r => !!r.yearly === yearly.checked && (r.yearly ? r.date.slice(5) === date.value.slice(5) : r.date === date.value) && r.who === who.value && !(editing && r.id === editing.id));
     if (clash) { toast(nightName(date.value) + ' already has a question for ' + whoName(who.value).replace(/^(Just|Both|The)/, (m) => ({ Just: '', Both: 'both', The: 'the' })[m]).trim() + '. Change that one, or pick another night.'); return; }
     const id = editing ? editing.id : 'question_' + uid(), owner = personById(phoneOwner());
-    data.records[id] = { id, type: 'question', text: t, date: date.value, who: who.value, by: editing ? editing.by : owner && !owner.kid ? owner.id : '', updatedAt: Date.now() };
+    data.records[id] = { id, type: 'question', text: t, date: date.value, who: who.value, by: editing ? editing.by : owner && !owner.kid ? owner.id : '', ...(yearly.checked ? { yearly: true } : {}), updatedAt: Date.now() };
     syncAfterChange();
     const late = date.value === today ? KIDS.filter(k => WonderQ.isFor(data.records[id], k.id) && wrote(k.id, today)).map(k => k.name) : [];
-    toast(late.length ? 'Saved, but ' + late.join(' and ') + ' already wrote tonight.' : 'Saved for ' + (date.value === today ? 'tonight' : nightName(date.value).replace('Tomorrow', 'tomorrow')) + ' ✨' + (syncConfigured() ? '' : ' This phone isn\'t linked to the family yet, so it stays here.'));
+    toast(late.length ? 'Saved, but ' + late.join(' and ') + ' already wrote tonight.' : 'Saved for ' + (date.value === today ? 'tonight' : nightName(date.value).replace('Tomorrow', 'tomorrow')) + (yearly.checked ? ', and every year after' : '') + ' ✨' + (syncConfigured() ? '' : ' This phone isn\'t linked to the family yet, so it stays here.'));
     text.blur(); fill(); draw();
   });
 
@@ -3631,10 +3827,10 @@ function ownQuestionsSection(box) {
     const el = document.createElement('div');
     el.className = 'entry-row'; el.dataset.q = r.id;
     const q = document.createElement('div');
-    q.className = 'entry-text'; q.textContent = r.text;
+    q.className = 'entry-text'; q.textContent = past ? r.text : WonderQ.textOn(r, WonderQ.nextNight(r, today));
     const m = document.createElement('div');
     m.className = 'entry-meta';
-    m.textContent = nightName(r.date) + ' · ' + whoName(r.who) + (r.by ? ' · from ' + personName(r.by) : '');
+    m.textContent = nightName(past ? r.date : WonderQ.nextNight(r, today)) + (r.yearly ? ' · 🔁 every year' : '') + ' · ' + whoName(r.who) + (r.by ? ' · from ' + personName(r.by) : '');
     const acts = document.createElement('div');
     acts.className = 'btn-row'; acts.style.marginTop = '8px';
     const btn = (label, fn) => { const b = document.createElement('button'); b.className = 'btn-small'; b.textContent = label; b.addEventListener('click', fn); acts.appendChild(b); };
@@ -3654,7 +3850,7 @@ function ownQuestionsSection(box) {
   let allPast = false;
   function draw() {
     list.textContent = '';
-    const recs = questionRecs(), next = recs.filter(r => r.date >= today).reverse(), past = recs.filter(r => r.date < today);
+    const recs = questionRecs(), soon = r => WonderQ.nextNight(r, today), next = recs.filter(r => soon(r) >= today).sort((a, b) => soon(a) < soon(b) ? -1 : 1), past = recs.filter(r => soon(r) < today);
     const head = (t) => { const d = document.createElement('div'); d.className = 'settings-note'; d.style.cssText = 'font-weight:800;margin:14px 0 6px'; d.textContent = t; list.appendChild(d); };
     if (next.length) { head('Coming up'); next.forEach(r => list.appendChild(item(r))); }
     if (past.length) {
@@ -3797,6 +3993,7 @@ function openSettings() {
     Store.set('phone_owner', ownSel.value);
     const p = personById(ownSel.value);
     toast(p ? 'This is ' + p.name + '\'s phone now! ✨' : 'A jar for the whole family! 💛');
+    goHome();
   });
   device.appendChild(ownSel);
   makeNote(device, 'Whoever this phone belongs to skips their own code here. A parent\'s phone opens every jar and this screen with no codes at all.');
@@ -3861,12 +4058,12 @@ function openSettings() {
   const ok = document.createElement('button');
   ok.className = 'btn-primary';
   ok.textContent = 'Done';
-  ok.addEventListener('click', () => overlay.remove());
+  ok.addEventListener('click', () => { overlay.remove(); refreshCurrentView(); });
   btnRow.appendChild(ok);
   box.appendChild(btnRow);
 
   overlay.appendChild(box);
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) { overlay.remove(); refreshCurrentView(); } });
   document.body.appendChild(overlay);
 }
 
@@ -3885,21 +4082,14 @@ function updateSWMeta() {
 document.getElementById('back-btn').addEventListener('click', () => {
   transcriptBox.blur();
   removeFollowUp();
-  renderProfiles();
-  show('screen-profiles');
+  goHome();
 });
 document.getElementById('shuffle-btn').addEventListener('click', () => pickPrompt(true));
 document.getElementById('pick-btn').addEventListener('click', showPromptListPicker);
 document.getElementById('freewrite-btn').addEventListener('click', () => pickPrompt('free'));
 document.getElementById('sky-btn').addEventListener('click', openSky);
-document.getElementById('sky-back').addEventListener('click', () => {
-  renderProfiles();
-  show('screen-profiles');
-});
-document.getElementById('admin-back').addEventListener('click', () => {
-  renderProfiles();
-  show('screen-profiles');
-});
+document.getElementById('sky-back').addEventListener('click', () => goHome());
+document.getElementById('admin-back').addEventListener('click', () => goHome());
 document.getElementById('admin-person-filter').addEventListener('change', renderAdminList);
 document.getElementById('admin-sort').addEventListener('change', renderAdminList);
 document.getElementById('admin-search').addEventListener('input', renderAdminList);
@@ -3918,7 +4108,7 @@ OrtizDrive.init({
   allowed: driveAllowed
 });
 renderProfiles();
-openFromLink();
+if (!openFromLink() && phoneOwner()) goHome(true);
 if (!phoneOwner()) showOwnerPicker();
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
